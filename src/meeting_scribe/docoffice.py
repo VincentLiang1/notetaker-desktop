@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 from meeting_scribe import docimage, docmd
-from meeting_scribe.docmd import AssetsDir, Block, Heading, Image, Note, Para, Raw, Records, Table, md_t
+from meeting_scribe.docmd import AssetsDir, Block, Heading, Image, Note, Para, Raw, Table, md_t
 from meeting_scribe.errors import UserFacingError
 from meeting_scribe.i18n import t
 

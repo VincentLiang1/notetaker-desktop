@@ -167,7 +167,7 @@ def _sq_mask(w: int, h: int, r: float) -> Image.Image:
     m = Image.new("L", (w * SQ_SS, h * SQ_SS), 0)
     ImageDraw.Draw(m).polygon(
         [(x * SQ_SS, y * SQ_SS) for x, y in _sq_points(w, h, r)], fill=255)
-    return m.resize((w, h), Image.BOX)
+    return m.resize((w, h), Image.BOX)  # type: ignore[attr-defined]  # Pillow 執行期有(12.3 實測),型別樁沒列
 
 
 def _dash_mask(w: int, h: int, r: float, lw: int,
@@ -195,7 +195,7 @@ def _dash_mask(w: int, h: int, r: float, lw: int,
                          (y0 + (y1 - y0) * b) * SQ_SS)],
                        fill=255, width=lw * SQ_SS)
         walked += seg
-    return m.resize((w, h), Image.LANCZOS)
+    return m.resize((w, h), Image.LANCZOS)  # type: ignore[attr-defined]  # Pillow 執行期有(12.3 實測),型別樁沒列
 
 
 def plate(w: int, h: int, r: float, fill: str,
@@ -273,7 +273,7 @@ def dot(size: int, fill: str) -> Image.Image:
     m = Image.new("L", (size * SQ_SS, size * SQ_SS), 0)
     ImageDraw.Draw(m).ellipse((0, 0, size * SQ_SS - 1, size * SQ_SS - 1), fill=255)
     img = Image.new("RGB", (size, size), fill).convert("RGBA")
-    img.putalpha(m.resize((size, size), Image.LANCZOS))
+    img.putalpha(m.resize((size, size), Image.LANCZOS))  # type: ignore[attr-defined]  # Pillow 執行期有(12.3 實測),型別樁沒列
     return img
 
 

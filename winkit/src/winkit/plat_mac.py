@@ -244,7 +244,7 @@ def claim_single_instance(name: str):
     except OSError:
         return True, None
     try:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]  # POSIX 專屬,mypy --platform win32 看不到
     except BlockingIOError:
         fh.close()
         return False, None

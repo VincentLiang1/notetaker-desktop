@@ -111,13 +111,13 @@ def known_folder(guid: str) -> Path | None:
         g = _GUID(u.time_low, u.time_mid, u.time_hi_version,
                   (ctypes.c_ubyte * 8)(*u.bytes[8:]))
         out = ctypes.c_wchar_p()
-        if ctypes.windll.shell32.SHGetKnownFolderPath(
+        if ctypes.windll.shell32.SHGetKnownFolderPath(  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
                 ctypes.byref(g), 0, None, ctypes.byref(out)) != 0:
             return None
         try:
-            return Path(out.value)
+            return Path(out.value)  # type: ignore[arg-type]  # None 在這裡丟 TypeError、由外層 except 回 None,是刻意的
         finally:
-            ctypes.windll.ole32.CoTaskMemFree(out)
+            ctypes.windll.ole32.CoTaskMemFree(out)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
     except Exception:
         return None
 

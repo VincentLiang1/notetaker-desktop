@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from meeting_scribe import audio, cancel, hotwords, loopdetect, models
+from meeting_scribe import audio, cancel, loopdetect, models
 from meeting_scribe.types import TranscriptSegment
 
 logger = logging.getLogger(__name__)

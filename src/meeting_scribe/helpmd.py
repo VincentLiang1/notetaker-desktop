@@ -36,7 +36,7 @@ markdown-it 數過,實際用到的只有**七種**語法:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 # 變化選擇符。⚠️ **要在畫進 Tk 之前剝掉**:說明文字是網頁版寫的,那邊的 emoji 帶著

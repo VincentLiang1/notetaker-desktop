@@ -30,6 +30,7 @@ import os
 import tempfile
 import threading
 import time
+import typing
 from pathlib import Path
 
 from winkit import env_var, host
@@ -230,7 +231,7 @@ class Writer:
 
     def __init__(self, path: Path, header: list[str] | str | None = None):
         self.path = path
-        self._f = None
+        self._f: typing.TextIO | None = None
         # ⚠️ **一把鎖,因為寫入與收工本來就在不同執行緒**(2026-09-19 code review
         # 抓到四條競爭,這是它們共同的根)。下游的形狀是:所有 `write` 都跑在讀
         # 子行程輸出那條 daemon 執行緒,而 `close()` 跑在主執行緒的 finally;

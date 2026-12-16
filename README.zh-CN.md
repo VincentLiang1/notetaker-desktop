@@ -10,6 +10,8 @@
 
 🔗 **搭配使用:** 手机 App「会议助手」可以现场录音,声纹与名单跟电脑版同步;再加上免费的 Wiki Agent(要一台常开的电脑与 Claude 付费帐号;可以就是装电脑版的这一台,不需要另一套设备),录完自动转成文字、整理进你电脑上的 LLM Wiki 知识库。整套怎么搭配,见〈[会议助手全套服务架构](https://github.com/VincentLiang1/wiki-agent/blob/main/How-Notetaker-Fits-Together.zh-CN.md)〉。
 
+📱 **手机 App「会议助手」下载:**[iPhone(App Store)](https://apps.apple.com/tw/app/id6824144336)、[Android(Google Play)](https://play.google.com/store/apps/details?id=tw.vli.scribe2md)。Wiki Agent 看〈[wiki-agent 说明](https://github.com/VincentLiang1/wiki-agent/blob/main/README.zh-CN.md)〉。
+
 ![声音→MD:现场收音或转现成的录音录像,做成含讲者分离的繁体中文逐字稿](docs/screenshot-audio.zh-CN.png)
 
 ![文字、图像→MD:Word、PowerPoint、Excel、PDF、网页、扫描件、照片与邮件批量转成 Markdown](docs/screenshot-doc.zh-CN.png)

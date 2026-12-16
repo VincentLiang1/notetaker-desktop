@@ -1,6 +1,6 @@
-r"""winkit —— 兩支 Windows 桌面 AP 共用的那一層,以及它唯一的注入點 `bind()`。
+r"""winkit —— 三支桌面 AP 共用的那一層,以及它唯一的注入點 `bind()`。
 
-**這個包裝的是「每個專案都不該長得不一樣」的東西**(B 類):路徑、色票、Windows
+**這個包裝的是「每個專案都不該長得不一樣」的東西**(B 類):路徑、色票、視窗
 整合、皮膚、捷徑、紀錄檔。判準只有一句——**這個專案需要跟別的專案長得不一樣嗎?**
 要 → 留在下游(A 類:身分值、版面、圖示畫什麼);不要 → 住這裡,唯一真值。
 
@@ -8,10 +8,13 @@ r"""winkit —— 兩支 Windows 桌面 AP 共用的那一層,以及它唯一的
 一支裡同時有「要產哪幾張皮」(A)與「超橢圓怎麼取樣」(B),所以只能整支複製、然後
 各自演化——量到的差距是 763 行(`make_icon.py` 348 行、`make_shortcut.py` 291 行)。
 
-下游(2026-08-28 現況):`C:\SOURCE5\Python\MP4-2-SRT` 與
-`C:\SOURCE5\Python\NotebookLM_OCR`。⚠️ **`meeting-scribe` 不接**(使用者
-2026-08-28 定:它正往 macOS/iOS 走,共用到 mac 太複雜)——所以這個包**整包就是
-Windows 專用**,不必為跨平台留餘地。
+下游:`C:\SOURCE5\Python\MP4-2-SRT`、`C:\SOURCE5\Python\NotebookLM_OCR`,以及
+`C:\SOURCE5\Python\meeting-scribe-native`(2026-08-29 接線;`meeting-scribe` 的
+worktree,分支 `native-ui`——`meeting-scribe` 的 `main` 不用本包)。
+
+⚠️ **本包要做成跨平台**(使用者 2026-09-24 裁定)——這推翻了 2026-08-28 那句
+「`meeting-scribe` 不接、整包 Windows 專用、不必為跨平台留餘地」,別再照它推導。
+平台相依的呼叫一律住在 `plat_win`/`plat_mac`/`plat_null`,由 `plat.py` 挑一份。
 
 怎麼接
 ------

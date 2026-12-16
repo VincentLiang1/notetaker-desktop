@@ -1,6 +1,6 @@
 [project]
 name = "meeting-scribe"
-version = "1.11.9"
+version = "1.11.10"
 description = "AI 文件.MD 轉換器:地端的會議逐字稿(含講者分離)與文件轉 Markdown"
 # AGPL 不是自己挑的,是**相依帶來的**:PDF 解析用的 PyMuPDF 是 AGPL-3.0,
 # 而 AGPL 具傳染性——散布一份 import 它的作品,整個作品就必須以相容授權
@@ -170,6 +170,13 @@ dev = [
     # 原樣印出來,而寫的人看原始碼完全看不出異狀)。它先前是 gradio 帶進來的,
     # gradio 一走,那條測試會變成「找不到模組」——而它守的是全 repo 的文件。
     "markdown-it-py>=3.0",
+    # 全套測試預設平行跑(`addopts` 的 `-n auto`;2026-11-15 照 wiki-feeder 的做法):8 核上
+    # 從四分多鐘縮短,數字與「只指名單一測試不開 worker」見 `tests/conftest.py` 的
+    # `pytest_xdist_auto_num_workers` 與 docs/dev/verification.md 第 3 節
+    "pytest-xdist>=3.6",
+    # lint 寫成測試的一部分(`tests/test_lint.py`;2026-12-12 照 wiki-feeder 的共同標準 §11 第 9 條)。
+    # 釘版:新版多抓到的規則會讓全套突然紅,升版要當成一次獨立的改動
+    "ruff==0.17.7",
 ]
 
 [build-system]
@@ -193,6 +200,20 @@ packages = ["src/meeting_scribe"]
 only-include = ["src/meeting_scribe", "README.md", "README.zh-TW.md", "README.zh-CN.md", "LICENSE",
                 "pyproject.toml"]
 
+[tool.ruff]
+line-length = 140
+extend-exclude = ["skills"]
+
+[tool.ruff.lint]
+# 只開「一定是錯」的(使用者 2026-12-12 選定):F = pyflakes(未定義名稱、沒用到的 import／變數、
+# 重複定義)、E9 = 語法錯、B023 = 閉包抓到迴圈變數(迴圈跑完全部指向最後一個值)。
+# 風格類規則刻意不開:這個 repo 的註解與排版有自己的慣例,開了只會逼人改不該改的地方
+select = ["F", "E9", "B023"]
+# F402(迴圈變數與 import 同名):全是 `for t in …` 蓋掉 i18n 的 `t()`。2026-12-12 開的時候 10 處逐一
+# 查過,同一個函式裡都沒有呼叫 `t()`,半數還是 comprehension(變數不外漏)——改名只是動十個檔的
+# 正式程式換不到東西。真的在那種迴圈裡呼叫 `t()` 會當場 TypeError,測試抓得到
+ignore = ["F402"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # `scripts/` 底下的開發工具(mutate.py、hook_stale_text.py、install_skill.py)
@@ -209,7 +230,9 @@ markers = [
     # 不能套用 conftest 那份把 _run_transcribe/_run_diarize 換掉的 fixture
     "real_engine_proc: 直接測轉錄/講者分析子行程的接線(仍不碰真模型)",
 ]
-addopts = "-m 'not slow'"
+# `-n auto`:平行跑(pytest-xdist);指名單一測試時 conftest 把它降成 0。⚠️ `mutate.py` 一律
+# 自己帶 `-n 0`(每個突變只跑幾條,開 worker 的成本比跑測試還高)
+addopts = "-m 'not slow' -n auto"
 
 # 覆蓋率量測:uv run pytest --cov(門檻 80%,詳 spec §11)
 [tool.coverage.run]

@@ -40,11 +40,11 @@ def appdata_base() -> Path:
 def enable_dpi_awareness() -> Outcome:
     """`SetProcessDpiAwareness(1)`(Win8.1+),舊系統退回 `SetProcessDPIAware`。"""
     try:                                   # Win8.1+:PROCESS_SYSTEM_DPI_AWARE
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         return Outcome("ok")
     except Exception:
         try:                               # Win7/8 的舊 API
-            ctypes.windll.user32.SetProcessDPIAware()
+            ctypes.windll.user32.SetProcessDPIAware()  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
             return Outcome("ok")
         except Exception as e:             # 沒有就算了:只是回到會鋸齒的舊行為
             return Outcome("failed", f"DPI 感知設不上:{type(e).__name__}: {e}")
@@ -52,7 +52,7 @@ def enable_dpi_awareness() -> Outcome:
 
 def set_app_user_model_id(app_id: str) -> Outcome:
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         return Outcome("ok")
     except Exception as e:                 # 純外觀,失敗就回到舊行為
         return Outcome("failed", f"工作列身分設不上:{type(e).__name__}: {e}")
@@ -69,7 +69,7 @@ def window_handle(root) -> int:
     高位元有值的 handle 就會被**靜默截斷**成另一個視窗的號碼——那種 bug 只會偶爾
     發生一次,查起來毫無線索。"""
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         user32.GetParent.restype = ctypes.c_void_p
         user32.GetParent.argtypes = [ctypes.c_void_p]
         return user32.GetParent(root.winfo_id()) or 0
@@ -84,7 +84,7 @@ def use_dark_titlebar(root, hwnd_of) -> Outcome:
     那一支,在這裡自己問就繞過了它們的樁。"""
     try:
         root.update_idletasks()          # 先讓 HWND 真的存在
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
             ctypes.c_void_p(hwnd_of(root)), 20,
             ctypes.byref(ctypes.c_int(1)), ctypes.sizeof(ctypes.c_int))
         return Outcome("ok")
@@ -107,7 +107,7 @@ def set_ime_composition_font(hwnd: int, logfont) -> Outcome:
     ⚠️ **視窗還藏著的時候拿不到那顆 context**(`ImmGetContext` 回 NULL,2026-09-12
     實測)——那是 `failed` 不是錯,`<FocusIn>` 那條會再補一次。"""
     try:
-        imm = ctypes.windll.imm32
+        imm = ctypes.windll.imm32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         imm.ImmGetContext.restype = ctypes.c_void_p
         imm.ImmGetContext.argtypes = [ctypes.c_void_p]
         imm.ImmSetCompositionFontW.argtypes = [ctypes.c_void_p,
@@ -149,11 +149,11 @@ def set_backdrop(root, colour: str, hwnd_of) -> Outcome:
         key = tuple(v >> 8 for v in root.winfo_rgb(colour))
         brush = _BRUSHES.get(key)
         if brush is None:
-            gdi32 = ctypes.windll.gdi32
+            gdi32 = ctypes.windll.gdi32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
             gdi32.CreateSolidBrush.restype = ctypes.c_void_p
             brush = gdi32.CreateSolidBrush(_colorref(*key))
             _BRUSHES[key] = brush
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         # ⚠️ 32 位元的 user32 裡沒有 `SetClassLongPtrW`(那邊它是映射到 `SetClassLongW`
         # 的巨集),而 handle 在 64 位元是指標寬——兩邊都要接得住
         setter = getattr(user32, "SetClassLongPtrW", None) or user32.SetClassLongW
@@ -189,7 +189,7 @@ class _MONITORINFO(ctypes.Structure):
 def work_area(root, hwnd_of) -> tuple[int, int, int, int] | None:
     """`MonitorFromWindow` ＋ `GetMonitorInfoW` 的 `rcWork`,取不到回 None。"""
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         # ⚠️ `restype` / `argtypes` 一定要設,理由與 `window_handle` 同一條:
         # HMONITOR 跟 HWND 一樣是**指標寬**,而 ctypes 的預設回傳型別是 32 位元的
         # `c_int`。被截斷的 handle 不會當場爆炸——`GetMonitorInfoW` 只是回 0,
@@ -251,8 +251,8 @@ def _com_call(ptr, index: int, *argtypes):
 
     呼叫慣例是 `fn(ptr, 其餘參數…)` —— COM 的 this 指標要自己帶。"""
     vtbl = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p)).contents.value
-    slot = ctypes.cast(vtbl, ctypes.POINTER(ctypes.c_void_p))[index]
-    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(slot)
+    slot = ctypes.cast(vtbl, ctypes.POINTER(ctypes.c_void_p))[index]  # type: ignore[arg-type]  # 活的 COM 物件,vtable 指標不會是 NULL
+    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(slot)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
 
 
 def _taskbar():
@@ -330,7 +330,7 @@ def _flash_hwnd(hwnd: int) -> None:
     是包在那個大 `try` 內的,漏出去的話「閃工作列失敗」會被寫成「**沒找到視窗**」
     ——視窗明明找到了、也 restore 過了,答案卻反過來,而下一步就是多開一個視窗。"""
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         info = _FLASHWINFO(ctypes.sizeof(_FLASHWINFO), hwnd,
                            _FLASHW_TRAY | _FLASHW_TIMERNOFG, 0, 0)
         user32.FlashWindowEx(ctypes.byref(info))
@@ -341,7 +341,7 @@ def _flash_hwnd(hwnd: int) -> None:
 def flash_taskbar(hwnd: int) -> Outcome:
     """閃工作列按鈕;⚠️ **視窗已經在前景就什麼都不做**(前景視窗閃自己看不出來)。"""
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         user32.GetForegroundWindow.restype = ctypes.c_void_p
         if user32.GetForegroundWindow() == hwnd:
             return Outcome("ok")
@@ -368,13 +368,13 @@ def claim_single_instance(name: str):
         # ⚠️ `use_last_error=True` ＋ `ctypes.get_last_error()`:直接呼叫
         # `kernel32.GetLastError()` 讀到的可能是**中間任何一次 ctypes 呼叫**留下的
         # 值,而這裡整個判斷就靠 ERROR_ALREADY_EXISTS 這一個碼。
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         k32.CreateMutexW.restype = ctypes.c_void_p
         k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
         handle = k32.CreateMutexW(None, False, _MUTEX_SCOPE + name)
         if not handle:
             return True, None
-        if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+        if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
             # ⚠️ **搶輸了就把自己這個 handle 關掉**:同名的互斥鎖每開一次就多一個
             # handle,而它要等**最後一個**關掉才真的消失——留著的話,第一個實例收工
             # 之後那把鎖還在,下一次啟動會被自己的殘骸擋在門外。
@@ -388,7 +388,7 @@ def claim_single_instance(name: str):
 def release_single_instance(lock) -> None:
     """把 `claim_single_instance` 拿到的 handle 放掉(只給測試的復位用)。"""
     try:
-        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(lock))
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(lock))  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
     except Exception:
         pass
 
@@ -399,10 +399,10 @@ def raise_existing_window(class_name: str, title: str) -> bool:
     回**有沒有找到它**。為什麼叫到前景不違反「不搶前景」、為什麼要認 class ＋ 標題,
     見 `winui` 那一支。"""
     try:
-        user32 = ctypes.windll.user32
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         found: list[int] = []
 
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
         def _visit(hwnd, _lparam):
             buf = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(ctypes.c_void_p(hwnd), buf, 256)
@@ -465,7 +465,7 @@ def set_execution_state(flags: int) -> Outcome:
     """`SetThreadExecutionState(flags)`。⚠️ **旗標綁呼叫執行緒**(理由在 `power` 檔頭)。"""
     try:
         # 回傳 0 代表失敗(旗標無效等);非 0 為前一個狀態值
-        if ctypes.windll.kernel32.SetThreadExecutionState(flags) != 0:
+        if ctypes.windll.kernel32.SetThreadExecutionState(flags) != 0:  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
             return Outcome("ok")
         return Outcome("failed", "SetThreadExecutionState 回 0")
     except Exception as e:
@@ -479,11 +479,11 @@ def system_theme() -> str | None:
     在 Windows 上讀的那一個。⚠️ `winreg` 在函式裡 import:它只有 Windows 有。"""
     try:
         import winreg
-        with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
+        with winreg.OpenKey(  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
+                winreg.HKEY_CURRENT_USER,  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
                 r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
         ) as key:
-            return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+            return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
     except Exception:
         return None
 

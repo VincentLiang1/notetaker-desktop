@@ -17,7 +17,7 @@ import 任何 UI 模組**——判準同 `naming.py` / `wordlists.py`:不是「�
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from meeting_scribe import attendees, pending, vpsync
 from meeting_scribe.i18n import t

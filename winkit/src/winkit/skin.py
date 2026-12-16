@@ -190,7 +190,7 @@ class SquircleSkin:
             for name, e in elems.items():
                 states = e["states"]
                 args = [str(states[0][1])] + [(s, str(i)) for s, i in states[1:]]
-                self.st.element_create(
+                self.st.element_create(  # type: ignore[call-overload]  # typeshed 的多載收不下 *args 展開
                     name, "image", *args,
                     border=e["border"], padding=e["padding"],
                     sticky=e["sticky"], width=e["width"], height=e["height"])
@@ -314,7 +314,7 @@ class SquircleSkin:
         # 則是另一半:請求高度會從 30 掉到 26,換個皮版面就矮一截。
         # ⚠️ 圖與元件尺寸暫時對不上時(版面剛變、`<Configure>` 還沒到)那一幀會是縮放的,
         # 下一幀就換成畫好的——那正是 `_on_button_size` 在做的事。
-        self.st.element_create(elem, "image", *args, border=0,
+        self.st.element_create(elem, "image", *args, border=0,  # type: ignore[call-overload]  # typeshed 的多載收不下 *args 展開
                                padding=raw["padding"], sticky=raw["sticky"],
                                width=raw["width"], height=raw["height"])
         target = f"Sharp{self._uid}_{i}.{style}"
@@ -825,7 +825,7 @@ def import_make_skin():
     ⚠️ 測試也走這一支,這樣驗到的才是**真正會出貨的**匯入路徑,而不是另一份抄本。"""
     sys.path.insert(0, str(_generator().parent))
     try:
-        import make_skin
+        import make_skin  # type: ignore[import-not-found]  # 下游的產生器,執行期才插進 sys.path
     finally:
         sys.path.pop(0)
     return make_skin
@@ -900,8 +900,8 @@ def _strip_field(st: ttk.Style, style: str) -> None:
     """
     try:
         lay = st.layout(style)
-        if len(lay) == 1 and lay[0][1].get("children"):
-            st.layout(style, lay[0][1]["children"])
+        if len(lay) == 1 and lay[0][1].get("children"):  # type: ignore[union-attr]  # typeshed 標成 Optional;只查詢 layout 時回的是 list
+            st.layout(style, lay[0][1]["children"])  # type: ignore[index]  # typeshed 標成 Optional;只查詢 layout 時回的是 list
     except tk.TclError:
         pass          # 佈景結構跟預期不一樣:純外觀,不值得把程式帶下水
 
@@ -941,7 +941,7 @@ def apply(root: tk.Misc, scale: float,
     st = ttk.Style(root)
     try:
         import sv_ttk
-        sv_ttk.set_theme(mode, root)
+        sv_ttk.set_theme(mode, root)  # type: ignore[arg-type]  # 傳進來的是 Tk 根視窗,只是型別標成 Misc
     except Exception:
         # 佈景載不起來(沒跑過 uv sync、Tcl 版本不合):字型已經換好了,版面照舊,
         # 只是回到 Windows 原生長相

@@ -10,6 +10,8 @@ Supports **Windows 10/11 (x64)** and **Apple Silicon Macs on macOS 14.2 or later
 
 🔗 **Works with:** the Notetaker phone app records meetings on the spot and syncs voiceprints and the people list with Notetaker Desktop. Add the free Wiki Agent (it needs an always-on computer and a paid Claude plan; that can be the same computer as Notetaker Desktop, no extra hardware needed) and recordings are transcribed and filed into the LLM Wiki knowledge base on your computer automatically. How it all fits together: [How Notetaker Fits Together](https://github.com/VincentLiang1/wiki-agent/blob/main/How-Notetaker-Fits-Together.md).
 
+📱 **Get the Notetaker phone app:** [iPhone (App Store)](https://apps.apple.com/app/id6824144336) · [Android (Google Play)](https://play.google.com/store/apps/details?id=tw.vli.scribe2md). For Wiki Agent, see the [wiki-agent README](https://github.com/VincentLiang1/wiki-agent/blob/main/README.md).
+
 ![Audio→MD: record live or transcribe existing recordings into a transcript with speaker separation](docs/screenshot-audio.en.png)
 
 ![Docs→MD: convert Word, PowerPoint, Excel, PDF, web pages, scans, photos and email to Markdown in batches](docs/screenshot-doc.en.png)

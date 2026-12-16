@@ -20,7 +20,6 @@ md 只有「講者 1／2／3」、當初命名時打錯字、以及當初跳過�
 誤中內文裡的粗體字。
 """
 import logging
-import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 

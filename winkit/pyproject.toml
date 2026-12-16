@@ -34,3 +34,23 @@ packages = ["src/winkit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# lint／型別寫成測試(`tests/test_static.py`,2026-12-12 照 wiki-feeder 的共同標準 §11 第 9 條加):
+# 只開會抓到真錯的 pyflakes(F)與語法層的 E,不管排版——不跑 ruff format,一次重排整包的
+# diff 會淹掉審查,而且三個下游 editable 指著這裡,大片 diff 等於大片「另一個下游靜默拿到」。
+# ⚠️ **ruff／mypy 刻意不列進上面的 dev 群組**:三個下游的 uv.lock 都抄了一份 winkit 的 dev
+# 群組(`[package.metadata.requires-dev]`),這裡一加,三份鎖檔同時過期——2026-12-12 實測
+# meeting-scribe-native 的發佈測試當場紅 6 條。測試改用 `uv run --with` 臨時帶上(版本釘在
+# `tests/test_static.py`),使用者當天選的。
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501", "E402", "E731", "E741"]
+
+[tool.mypy]
+files = ["src/winkit"]
+python_version = "3.12"
+# 平台專屬那幾行的 ignore 只在其中一個平台用得到(另一個平台會報「沒用到的 ignore」)
+warn_unused_ignores = false

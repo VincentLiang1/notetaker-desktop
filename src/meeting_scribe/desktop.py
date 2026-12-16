@@ -41,6 +41,7 @@ import collections
 import contextlib
 import logging
 import shutil
+import threading
 import time
 import webbrowser
 from dataclasses import dataclass
@@ -62,10 +63,8 @@ from meeting_scribe import i18n
 from meeting_scribe import meetlang
 from meeting_scribe import vocab
 from meeting_scribe import transcribe_apple
-from meeting_scribe import brand
 from meeting_scribe import minutes
 from meeting_scribe import draftlayout
-from meeting_scribe import export
 from meeting_scribe import highlights
 from meeting_scribe.types import SpeechBlock
 from meeting_scribe import live as live_scribe
@@ -75,7 +74,6 @@ from meeting_scribe import pipeline, power, record
 from meeting_scribe import voiceprints as voiceprints_store
 from meeting_scribe.cancel import Cancelled
 from meeting_scribe.errors import UserFacingError
-from meeting_scribe.brand import APP_TITLE
 from meeting_scribe.i18n import t
 from meeting_scribe import outdir
 from meeting_scribe import sendbox
@@ -7991,7 +7989,7 @@ class App(tk.Tk):
         except UserFacingError as e:
             self._rec_say(str(e), "err")
             return
-        except Exception as e:
+        except Exception:
             logger.exception("開始錄音失敗")
             self._rec_say(t("無法開始錄音:發生未預期的錯誤,{LOG_HINT}。", LOG_HINT=LOG_HINT),
                           "err")

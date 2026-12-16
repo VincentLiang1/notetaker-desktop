@@ -18,7 +18,6 @@ faster-whisper(內建 Silero VAD、condition_on_previous_text=False 防
 """
 import functools
 import logging
-import os
 from collections.abc import Callable
 from pathlib import Path
 

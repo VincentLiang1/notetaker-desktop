@@ -85,7 +85,7 @@ _VT_LPWSTR = 31
 def _propvariant_str(text: str) -> _PROPVARIANT:
     """把字串包成 VT_LPWSTR 的 PROPVARIANT;字串用 CoTaskMemAlloc 配置,才能由
     `PropVariantClear` 收回去。"""
-    ole32 = ctypes.windll.ole32
+    ole32 = ctypes.windll.ole32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
     ole32.CoTaskMemAlloc.restype = c_void_p          # ⚠️ 不設就會在 x64 被截斷
     ole32.CoTaskMemAlloc.argtypes = [ctypes.c_size_t]
     buf = (text + chr(0)).encode("utf-16-le")
@@ -118,7 +118,7 @@ def _call(obj: c_void_p, slot: int, argtypes: tuple, *args) -> int:
     是錯的,而錯的型別在這一層不會報錯、只會把垃圾推上堆疊。"""
     vtable = ctypes.cast(obj, POINTER(c_void_p))[0]
     method = ctypes.cast(vtable, POINTER(c_void_p))[slot]
-    return ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, *argtypes)(method)(obj, *args)
+    return ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, *argtypes)(method)(obj, *args)  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
 
 
 def _check(hr: int, what: str) -> None:
@@ -134,7 +134,7 @@ def _check(hr: int, what: str) -> None:
 def write_shortcut(dest: Path, target: Path, arguments: str, workdir: Path,
                    icon: Path, description: str) -> None:
     """寫出一個 .lnk;失敗一律拋例外(呼叫端決定要不要當成致命)。"""
-    ole32 = ctypes.windll.ole32
+    ole32 = ctypes.windll.ole32  # type: ignore[attr-defined]  # Windows 專屬,mypy --platform darwin 看不到
     # ⚠️ **`CoUninitialize` 只能配對呼叫**(2026-08-27 code review 抓到):`CoInitialize`
     # 回 `S_OK`/`S_FALSE` 時這條執行緒的計數加了一,要還;回 `RPC_E_CHANGED_MODE`
     # (這條執行緒已經是 MTA)時它**什麼都沒做**,那時還下去就是拆掉呼叫端的

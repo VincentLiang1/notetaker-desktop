@@ -96,6 +96,10 @@ ORIGIN = "💡 關於這個工具"
 # 〈會議助手全套服務架構〉的正本在 wiki-agent repo,三語各一份(英文沒有語言後綴)。
 # 簡中說明是執行期從繁中轉出來的,網址是 ASCII、`to_hans_doc` 不會動它,所以在 help_pages 換成簡中那份
 OVERVIEW_URL = "https://github.com/VincentLiang1/wiki-agent/blob/main/How-Notetaker-Fits-Together.zh-TW.md"
+# 手機 App「會議助手」的商店頁(2026-12-16 使用者:各專案的簡介互相連結;README 三語開頭同一組網址)。
+# App Store 中文用台灣區 `/tw/`:中國大陸區沒有上架,所以簡中說明照用這一個;英文說明用不帶地區的
+IOS_APP_URL = "https://apps.apple.com/tw/app/id6824144336"
+ANDROID_APP_URL = "https://play.google.com/store/apps/details?id=tw.vli.scribe2md"
 EVERYTHING = "📖 全部內容(可搜尋)"
 
 
@@ -1284,6 +1288,9 @@ def _origin() -> str:
         "再加上免費的 Wiki Agent(要一台常開的電腦與 Claude 付費帳號;可以就是裝電腦版的這一台,不需要另一套設備),"
         "錄完自動轉成文字、整理進你電腦上的 LLM Wiki 知識庫。\n\n"
         f"整套怎麼搭配,見〈會議助手全套服務架構〉:{OVERVIEW_URL}\n\n"
+        "手機 App「會議助手」下載:\n"
+        f"- iPhone(App Store):{IOS_APP_URL}\n"
+        f"- Android(Google Play):{ANDROID_APP_URL}\n\n"
         "### 起點:會議的資訊,要留得下來、也找得回來\n"
         "一場會議的資訊量很大——除了最後的決議,還有討論的前因後果、"
         "數字是怎麼算出來的、哪些事情還有疑慮。以前只能靠紙筆記重點,"

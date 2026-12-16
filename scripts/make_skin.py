@@ -49,8 +49,6 @@ r"""產生視窗介面的 squircle 皮膚資產(`src/meeting_scribe/assets/skin/
 from __future__ import annotations
 
 import json
-import math
-import sys
 from pathlib import Path
 
 from PIL import Image

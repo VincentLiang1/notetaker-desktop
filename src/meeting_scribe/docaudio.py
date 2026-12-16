@@ -30,7 +30,7 @@
 import logging
 from pathlib import Path
 
-from meeting_scribe import docmd, i18n, meetlang, pipeline, punctuate, transcribe, vocab
+from meeting_scribe import i18n, meetlang, pipeline, punctuate, transcribe, vocab
 from meeting_scribe.docmd import Block, Note, Raw
 
 logger = logging.getLogger(__name__)

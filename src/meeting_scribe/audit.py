@@ -20,13 +20,11 @@
 剩下的段裡依時間均勻取(才看得出整場有沒有混人)。
 """
 import logging
-import re
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 
 from meeting_scribe import audio, export, vocab
-from meeting_scribe.errors import UserFacingError
 from meeting_scribe.types import SpeechBlock
 
 logger = logging.getLogger(__name__)
