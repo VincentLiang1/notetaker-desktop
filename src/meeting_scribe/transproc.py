@@ -54,7 +54,7 @@ def _worker_cmd(threads: int) -> list[str]:
     獨立成函式是為了讓協定測試換上假 worker——那樣測到的是真 Popen、
     真 pipe、真看門狗。"""
     return [
-        sys.executable, "-u", "-m", "meeting_scribe.transworker",
+        sys.executable, "-P", "-u", "-m", "meeting_scribe.transworker",
         "--threads", str(threads),
         # ⚠️ **降優先權的旗標要跟命令走**:macOS 上是子行程自己 nice,
         # 而它只看得到命令列(見 plat.worker_argv)

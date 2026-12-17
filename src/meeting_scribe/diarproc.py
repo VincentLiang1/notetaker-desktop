@@ -57,7 +57,7 @@ def _worker_cmd(threads: int, below_normal: bool = False) -> list[str]:
     緩衝區裡,父行程乾等到看門狗超時(同 ocr._spawn)。獨立成函式是為了
     讓協定測試換上假 worker——那樣測到的是真 Popen、真 pipe、真看門狗。"""
     return [
-        sys.executable, "-u", "-m", "meeting_scribe.diarworker",
+        sys.executable, "-P", "-u", "-m", "meeting_scribe.diarworker",
         "--threads", str(threads),
         # ⚠️ **錄音那條一定要是 False**:收音執行緒被排擠正是 2026-08-03
         # 掉 4.6 分鐘音訊的災情,而這個旗標會一路傳到子行程去 nice

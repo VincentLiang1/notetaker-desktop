@@ -103,7 +103,7 @@ _disabled = False
 def _spawn() -> tuple[subprocess.Popen, queue.Queue]:
     """啟動子行程,回傳 (行程, 回應佇列)。"""
     cmd = [
-        sys.executable, "-u", "-m", "meeting_scribe.ocr_worker",
+        sys.executable, "-P", "-u", "-m", "meeting_scribe.ocr_worker",
         "--threads", str(power.cpu_worker_count()),
         *plat.worker_argv(low_priority=True),
     ]

@@ -97,6 +97,8 @@ _CHUNK = 256 * 1024
 #: 這台電腦自己長出來的東西。⚠️ `update_helper.py` 有一份同樣的清單(它只准用標準
 #: 函式庫、import 不到這裡),測試釘著兩份一致。
 NEVER_TOUCH = ("data", ".venv", "logs", "output", ".git")
+#: 8.3 短檔名的尾巴(`VENV~1`、`GIT~1.X`),見 `protected`
+_SHORT_NAME_RE = re.compile(r"~\d+(\.|$)")
 
 
 def protected(name: str) -> bool:
@@ -105,8 +107,11 @@ def protected(name: str) -> bool:
     ⚠️ **不分大小寫、去掉尾巴的點與空白**(2026-11-11 資安稽核):Windows 的檔案系統把
     `Data`、`DATA`、`data.`、`data ` 都當成同一個 `data` 資料夾,只比對原字串的話,一個寫成
     `Data/voiceprints.npz` 的包照樣會蓋掉使用者的聲紋庫。⚠️ `update_helper.py` 有一份一模一樣的
-    (測試釘著兩邊判得一樣)。"""
-    return name.rstrip(" .").casefold() in NEVER_TOUCH
+    (測試釘著兩邊判得一樣)。
+    ⚠️ **`~數字` 一律當成保護的名字**(2026-12-17 整輪資安稽核):Windows 替 `.venv`、`.git` 這種
+    長檔名另外配一個 8.3 短檔名(`VENV~1`、`GIT~1`),寫進 `VENV~1\x` 就是寫進 `.venv\x`。正常的
+    包不會有這種名字,寧可多擋。"""
+    return name.rstrip(" .").casefold() in NEVER_TOUCH or _SHORT_NAME_RE.search(name) is not None
 
 
 @dataclass(frozen=True)
@@ -373,7 +378,7 @@ def verify_zip(path: Path, version: str) -> None:
         for n in names:
             parts = n.split("/")
             if (not n.startswith(prefix) or ".." in parts or ":" in n
-                    or n.startswith("/") or "\\" in n):
+                    or n.startswith("/") or "\\" in n or _odd_segment(parts)):
                 raise ValueError(t("壓縮包裡有不該出現的路徑:{n}", n=n))
             if len(parts) > 2 and protected(parts[1]):
                 raise ValueError(t("壓縮包裡帶著 {v} 資料夾,拒絕安裝", v=parts[1]))
@@ -384,6 +389,17 @@ def verify_zip(path: Path, version: str) -> None:
     got = _pyproject_version(pyproject)
     if parse_version(got or "") != parse_version(version):
         raise ValueError(t("壓縮包裡的版號是 {got},不是 {version}", got=got, version=version))
+
+
+def _odd_segment(parts: list[str]) -> bool:
+    r"""路徑中間有一段「去掉點和空白之後是空的」(`頂層/./data/…`、`頂層//data/…`、`頂層/.../data/…`)?
+
+    ⚠️ 2026-12-17 整輪資安稽核:「第二段是不是 data」只看 `parts[1]`,而這幾種寫法的第二段不是
+    data,解開之後卻是貨真價實的 `data\`——Windows 上 `zipfile` 會剝掉段尾的點與空白、丟掉
+    空段(發佈前資安審查實測 `...`、` `、`. .` 都會;最早只擋了 `""` 與 `.`)。正常的包不會有
+    這種路徑,直接拒收。(最後一段是空的 = 資料夾項目,那是正常的。)"""
+    *middle, last = parts
+    return any(not p.rstrip(" .") for p in middle) or (last != "" and not last.rstrip(" ."))
 
 
 def _zip_top(names: list[str]) -> str:
@@ -424,7 +440,7 @@ def verify_mac_zip(path: Path, version: str) -> None:
         payload = f"{top}/{MAC_PAYLOAD_REL}/"
         for n in infos:
             outside = (not n.startswith(prefix) or n.startswith("/")
-                       or "\\" in n or ":" in n)
+                       or "\\" in n or ":" in n or _odd_segment(n.split("/")))
             if outside or ".." in n.split("/"):
                 raise ValueError(t("壓縮包裡有不該出現的路徑:{n}", n=n))
             if n.startswith(payload):

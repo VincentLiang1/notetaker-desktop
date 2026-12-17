@@ -50,10 +50,20 @@ _UNSAFE_ATTACHMENT_SUFFIXES = frozenset({
     ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
     ".hta", ".jar", ".reg", ".inf", ".lnk", ".url", ".scf", ".chm", ".appref-ms",
     ".application", ".gadget", ".iso", ".img", ".vhd", ".vhdx",
+    # 2026-12-17 整輪資安稽核補的:Excel 外掛(就是一支 DLL,雙擊即載入)、腳本元件、
+    # 套件安裝檔、會自己去連網路位置的 Windows 捷徑類檔案、會抓外部資料的 Excel 查詢檔、
+    # 近年釣魚信大量使用的 OneNote 與疑難排解套件
+    ".xll", ".wsc", ".sct", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller",
+    ".library-ms", ".searchconnector-ms", ".settingcontent-ms", ".iqy", ".slk", ".one",
+    ".onepkg", ".diagcab",
     # macOS
     ".app", ".command", ".pkg", ".dmg", ".sh",
     # 帶巨集的 Office 文件
     ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppsm", ".ppam", ".sldm",
+    # ⚠️ 舊版 Office 與 xlsb 檔名上看不出有沒有巨集(2026-12-17 整輪資安稽核):巨集病毒
+    # 的大宗正是舊版 doc/xls,只擋 m 結尾的新格式等於放行最常見的那一種。內容照樣轉
+    ".doc", ".dot", ".xls", ".xlt", ".xla", ".xlsb", ".ppt", ".pot", ".pps", ".ppa",
+    ".mdb", ".mde", ".accdb", ".accde",
 })
 
 
@@ -143,9 +153,8 @@ def _eml_parts(raw: bytes) -> tuple[str, list[_Attachment], dict]:
             # 只有 HTML 版時退而求其次:標籤先粗略去掉,細活交給 docweb
             # 對付不了的情形,這裡只求別把整段吞掉
             try:
-                import re
-
-                body = re.sub(r"<[^>]+>", " ", part.get_content())
+                # 線性版(見 docmd.gt_cut):HTML 本文放滿沒收尾的 `<` 時 regex 是平方時間
+                body = docmd.tags_sub(re.compile(r"<[^>]+>"), " ", part.get_content())
             except Exception:
                 body = ""
     return body, attachments, {k: msg.get(k) for k in _HEADER_KEYS}
@@ -387,7 +396,7 @@ def _attachment_blocks(
         blocks.append(Para(f"[{name}]({link})"))
     if unsafe:
         blocks.append(Note(
-            md_t("附件「{name}」是可執行檔或含巨集的文件,為了安全沒有存出來", name=name),
+            md_t("附件「{name}」可能含有程式或巨集,為了安全沒有存出來(要用請從原信開啟)", name=name),
             docmd.KIND_ATTACHMENT,
         ))
 

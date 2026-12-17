@@ -23,6 +23,7 @@
 `close_calls`)與門檻**一個都沒動**,只換了資料從哪裡來。
 """
 
+import io
 import logging
 import pickle
 import uuid
@@ -226,9 +227,16 @@ class _LegacyNamesUnpickler(pickle.Unpickler):
     檔案裡寫的任意呼叫,而這個檔正是同仁之間私下互傳的那一個——實測做一份帶 payload
     的 npz,舊寫法在工具開啟的當下就執行了它。舊格式的 names.npy 只會用到下面這四個
     名字(numpy 陣列的重建函式、ndarray、dtype;字串本身是 pickle 的原生型別),
-    其他一律拒收,於是檔案再怎麼寫都叫不到 `os.system` 之類的東西。"""
+    其他一律拒收,於是檔案再怎麼寫都叫不到 `os.system` 之類的東西。
 
-    _ALLOWED = frozenset({
+    ⚠️ **連 numpy 本身也不交給它建**(2026-12-17 資安稽核):只開放真的 `numpy.dtype` 時,
+    檔案可以用 dtype 的 BUILD 狀態做出「欄位是物件、旗標全 0」的 dtype,再讓 `_reconstruct`
+    拿任意位元組當內容——numpy 把那 8 個位元組當成物件指標去讀,實測行程當場以 0xC0000005
+    死掉,而這發生在開窗建介面的 `load()` 裡、搬壞檔那一步根本跑不到。所以四個名字一律換成
+    **只記錄參數的假貨**,讀完再比對「長得是不是 numpy 存字串陣列的那個樣子」,對了才取出
+    字串;numpy 從頭到尾沒有碰到檔案裡的任何東西。"""
+
+    _NAMES = frozenset({
         ("numpy.core.multiarray", "_reconstruct"),
         ("numpy._core.multiarray", "_reconstruct"),
         ("numpy", "ndarray"),
@@ -236,9 +244,64 @@ class _LegacyNamesUnpickler(pickle.Unpickler):
     })
 
     def find_class(self, module: str, name: str):
-        if (module, name) in self._ALLOWED:
-            return super().find_class(module, name)
+        if (module, name) in self._NAMES:
+            return _LegacyFake(name)
         raise pickle.UnpicklingError(f"舊格式聲紋庫裡出現不允許的型別:{module}.{name}")
+
+
+class _LegacyFake:
+    """`_LegacyNamesUnpickler` 交出去的假建構函式:呼叫與 BUILD 都只記下參數。"""
+
+    def __init__(self, kind: str, args: tuple = ()):
+        self.kind, self.args, self.state = kind, args, None
+
+    def __call__(self, *args):
+        return _LegacyFake(self.kind, args)
+
+    def __setstate__(self, state):
+        self.state = state
+
+
+def _legacy_names(obj) -> list[str]:
+    """驗證假貨拼出來的是「numpy 存一維物件字串陣列」的樣子,回傳名字;不是就丟 ValueError。
+
+    numpy 存物件陣列是 `_reconstruct(ndarray, (0,), b'b')` 再 BUILD
+    `(版本, 形狀, dtype, 是否 Fortran, 內容清單)`;dtype 是 `dtype('O8', False, True)`。"""
+    if not (isinstance(obj, _LegacyFake) and obj.kind == "_reconstruct"
+            and isinstance(obj.state, tuple) and len(obj.state) == 5):
+        raise ValueError("舊格式聲紋庫的名字不是 numpy 陣列")
+    _ver, shape, dt, _fortran, items = obj.state
+    if not (isinstance(dt, _LegacyFake) and dt.kind == "dtype" and dt.args[:1] == ("O8",)):
+        raise ValueError("舊格式聲紋庫的名字不是物件陣列")
+    if not (isinstance(shape, tuple) and len(shape) == 1 and isinstance(items, list)
+            and shape[0] == len(items)):
+        raise ValueError("舊格式聲紋庫的名字形狀不對")
+    if not all(type(n) is str for n in items):
+        raise ValueError("舊格式聲紋庫的名字不是字串陣列")
+    return items
+
+
+#: 舊格式名字那一段 pickle 的大小上限:幾百個名字只有幾 KB
+_LEGACY_MAX_BYTES = 16 * 1024 * 1024
+#: memo 索引上限:正常的檔只到「物件個數」那麼大
+_LEGACY_MAX_MEMO = 1_000_000
+_MEMO_OPS = frozenset({"PUT", "BINPUT", "LONG_BINPUT", "GET", "BINGET", "LONG_BINGET"})
+
+
+def _check_legacy_memo(blob: bytes) -> None:
+    r"""開 pickle 之前先掃一遍 opcode,memo 索引大得離譜就整份不認(丟例外 → 壞檔那條路)。
+
+    ⚠️ 2026-12-17 發佈前資安審查:不到 30 bytes 的 `LONG_BINPUT` 帶一個大索引,CPython 的
+    Unpickler 就照索引把 memo 陣列放大到兩倍、逐格寫入——索引 2^26 實測 0.4 秒吃掉 1 GB,
+    上限 2^32 是 64 GB。Windows 上多半是 MemoryError(接得住),macOS 會先答應配置再逐格寫,
+    可能一開工具就被系統殺掉。`find_class` 擋不到這個:它發生在建任何物件之前。"""
+    import pickletools
+
+    if len(blob) > _LEGACY_MAX_BYTES:
+        raise ValueError("舊格式聲紋庫的名字段落大得不正常")
+    for op, arg, _pos in pickletools.genops(blob):
+        if op.name in _MEMO_OPS and int(arg) > _LEGACY_MAX_MEMO:
+            raise ValueError("舊格式聲紋庫的 memo 索引大得不正常")
 
 
 def _read_legacy(f: Path) -> tuple[list[str], np.ndarray]:
@@ -253,12 +316,12 @@ def _read_legacy(f: Path) -> tuple[list[str], np.ndarray]:
                 _shape, _order, dtype = np.lib.format.read_array_header_2_0(fh)
             if not dtype.hasobject:
                 raise ValueError("names.npy 不是舊格式")
-            arr = _LegacyNamesUnpickler(fh).load()
+            blob = fh.read(_LEGACY_MAX_BYTES + 1)
+            _check_legacy_memo(blob)
+            names = _legacy_names(_LegacyNamesUnpickler(io.BytesIO(blob)).load())
         with z.open("vecs.npy") as fh:
             vecs = np.lib.format.read_array(fh, allow_pickle=False)
-    if not isinstance(arr, np.ndarray) or not all(isinstance(n, str) for n in arr.tolist()):
-        raise ValueError("舊格式聲紋庫的名字不是字串陣列")
-    return list(arr.tolist()), vecs
+    return names, vecs
 
 
 def load() -> tuple[list[str], np.ndarray]:

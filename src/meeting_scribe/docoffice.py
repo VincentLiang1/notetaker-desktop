@@ -397,15 +397,22 @@ def _xml_paragraphs(src: Path, part_pattern: str, para_tag: str, text_tag: str) 
     out: list[str] = []
     try:
         with zipfile.ZipFile(src) as z:
+            # ⚠️ 不用 `<w:p[ >].*?</w:p>` 的 regex(2026-12-17 資安稽核):37 KB 的 docx 放
+            # 兩萬個 `<w:p …/>`、沒有 `</w:p>`,實測 29 秒、四萬個 119 秒(見 docmd.find_blocks)
+            para_open = re.compile(f"<{para_tag}[ >]")
+            para_end = (re.compile(re.escape(f"</{para_tag}>")), False)
             for name in z.namelist():
                 if not re.search(part_pattern, name):
                     continue
                 xml = z.read(name).decode("utf-8", "replace")
-                for para in re.findall(f"<{para_tag}[ >].*?</{para_tag}>", xml, re.S):
+                spans = docmd.find_blocks(xml, para_open, lambda _m: para_end)
+                for para in (xml[sp.start:sp.end] for sp in spans):
                     # **必須解 XML 實體**:原始檔裡的 `&` 是 `&amp;`,輸出
                     # 是 `&`,不解的話每個含 & < > 的段落都會誤報成「沒轉出來」
                     joined = html.unescape("".join(
-                        re.findall(f"<{text_tag}[^>]*>([^<]*)</{text_tag}>", para),
+                        # `[^<>]*` 不是 `[^>]*`:後者在一大串沒有 `>` 的 `<w:t` 上是平方時間
+                        # (XML 的屬性值本來就不能有 `<`,結果相同)
+                        re.findall(f"<{text_tag}[^<>]*>([^<]*)</{text_tag}>", para),
                     ))
                     if joined.strip():
                         out.append(joined)
@@ -1414,6 +1421,16 @@ def _has_mixed_colours(runs: list[tuple[str, bool, object]]) -> bool:
 _THREADED_PREFIX = "[Threaded comment]"
 _THREADED_SECTION_RE = re.compile(r"^(?:Comment|Reply):[ \t]*$", re.MULTILINE)
 _XML_ATTR_RE = re.compile(r'([\w:]+)="([^"]*)"')
+_REL_TAG_RE = re.compile(r"<Relationship\s([^<>]*)>")
+_SHEET_TAG_RE = re.compile(r"<sheet\s([^<>]*)>")
+# ⚠️ 不用 `…\b([^>]*)>(.*?)</…>` 的 regex(2026-12-17 資安稽核):沒收尾的開頭一多就是
+# 平方時間(八千個 4 秒、加倍就四倍),見 `docmd.find_blocks`
+_PERSON_OPEN_RE = re.compile(r"<(?:\w+:)?person\b")
+_THREAD_OPEN_RE = re.compile(r"<(?:\w+:)?threadedComment\b")
+_THREAD_END_RE = re.compile(r"</(?:\w+:)?threadedComment>")
+_TEXT_OPEN_RE = re.compile(r"<(?:\w+:)?text>")
+_TEXT_END_RE = re.compile(r"</(?:\w+:)?text>")
+_EMPTY_RE = re.compile("")
 
 
 def _threaded_comments(src: Path) -> dict[str, list[tuple[str, str]]]:
@@ -1426,8 +1443,9 @@ def _threaded_comments(src: Path) -> dict[str, list[tuple[str, str]]]:
             for name in names:
                 if name.startswith("xl/persons/") and name.endswith(".xml"):
                     xml = z.read(name).decode("utf-8", "replace")
-                    for m in re.finditer(r"<(?:\w+:)?person\b([^>]*)/?>", xml):
-                        attrs = dict(_XML_ATTR_RE.findall(m.group(1)))
+                    # 只要開頭標籤本身:結尾給一個空的 regex,`>` 之後立刻成立
+                    for s in docmd.find_blocks(xml, _PERSON_OPEN_RE, lambda _m: (_EMPTY_RE, True)):
+                        attrs = dict(_XML_ATTR_RE.findall(s.attrs))
                         if "id" in attrs:
                             people[attrs["id"]] = html.unescape(attrs.get("displayName", ""))
             replies: list[tuple[str, str, str]] = []
@@ -1435,14 +1453,11 @@ def _threaded_comments(src: Path) -> dict[str, list[tuple[str, str]]]:
                 if not (name.startswith("xl/threadedComments/") and name.endswith(".xml")):
                     continue
                 xml = z.read(name).decode("utf-8", "replace")
-                for m in re.finditer(
-                    r"<(?:\w+:)?threadedComment\b([^>]*)>(.*?)</(?:\w+:)?threadedComment>",
-                    xml, re.S,
-                ):
-                    attrs = dict(_XML_ATTR_RE.findall(m.group(1)))
-                    t = re.search(r"<(?:\w+:)?text>(.*?)</(?:\w+:)?text>", m.group(2), re.S)
+                for s in docmd.find_blocks(xml, _THREAD_OPEN_RE, lambda _m: (_THREAD_END_RE, True)):
+                    attrs = dict(_XML_ATTR_RE.findall(s.attrs))
+                    t = docmd.find_blocks(s.inner, _TEXT_OPEN_RE, lambda _m: (_TEXT_END_RE, False))
                     entry = (people.get(attrs.get("personId", ""), ""),
-                             html.unescape(t.group(1)) if t else "")
+                             html.unescape(t[0].inner) if t else "")
                     if attrs.get("parentId"):
                         replies.append((attrs["parentId"], *entry))
                     elif "id" in attrs:
@@ -1990,13 +2005,20 @@ def _sheet_drawing_texts(src: Path) -> dict[str, list[str]]:
             names = set(z.namelist())
             wb = z.read("xl/workbook.xml").decode("utf-8", "replace")
             wb_rels = z.read("xl/_rels/workbook.xml.rels").decode("utf-8", "replace")
-            rid_to_part = dict(re.findall(
-                r'Id="([^"]+)"[^>]*Target="([^"]+)"', wb_rels,
-            ))
-            for m in re.finditer(
-                r'<sheet[^>]*name="([^"]*)"[^>]*r:id="([^"]+)"', wb,
-            ):
-                title, rid = html.unescape(m.group(1)), m.group(2)
+            # ⚠️ 先切出一個個標籤、再讀屬性,不用 `<sheet[^>]*name="…"[^>]*r:id="…"`(2026-12-17
+            # 發佈前資安審查):兩段 `[^>]*` 疊在一起,`<sheets>` 前面放一段塞滿 `<sheet name="a" ` 的
+            # 註解(合法 XML、openpyxl 照開)就是三次方時間——4.9 KB 的 xlsx 轉 18 秒、加倍慢八倍。
+            # `[^<>]*` 碰到下一個 `<` 就停,每個字元最多看一次
+            rid_to_part = {}
+            for attrs in _REL_TAG_RE.findall(wb_rels):
+                a = dict(_XML_ATTR_RE.findall(attrs))
+                if a.get("Id") and a.get("Target"):
+                    rid_to_part[a["Id"]] = a["Target"]
+            for attrs in _SHEET_TAG_RE.findall(wb):
+                a = dict(_XML_ATTR_RE.findall(attrs))
+                if "name" not in a or not a.get("r:id"):
+                    continue
+                title, rid = html.unescape(a["name"]), a["r:id"]
                 part = rid_to_part.get(rid, "").lstrip("/")
                 sheet_part = part if part.startswith("xl/") else f"xl/{part}"
                 rels = sheet_part.replace(

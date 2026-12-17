@@ -638,7 +638,7 @@ wheels = [
 
 [[package]]
 name = "meeting-scribe"
-version = "1.11.10"
+version = "1.11.11"
 source = { editable = "." }
 default-groups = ["desktop"]
 dependencies = [

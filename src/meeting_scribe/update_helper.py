@@ -26,6 +26,7 @@ import argparse
 import ctypes
 import datetime as _dt
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,8 @@ from pathlib import Path
 
 #: ⚠️ 與 `update.NEVER_TOUCH` 同一份(這支 import 不到那邊,測試釘著兩份一致)
 NEVER_TOUCH = ("data", ".venv", "logs", "output", ".git")
+#: 8.3 短檔名的尾巴(`VENV~1`、`GIT~1.X`),見 `protected`
+_SHORT_NAME_RE = re.compile(r"~\d+(\.|$)")
 
 
 def protected(name: str) -> bool:
@@ -43,8 +46,11 @@ def protected(name: str) -> bool:
     ⚠️ **不分大小寫、去掉尾巴的點與空白**(2026-11-11 資安稽核):Windows 的檔案系統把
     `Data`、`DATA`、`data.`、`data ` 都當成同一個 `data` 資料夾,只比對原字串的話,一個寫成
     `Data/voiceprints.npz` 的包照樣會蓋掉使用者的聲紋庫。⚠️ `update.py` 有一份一模一樣的
-    (測試釘著兩邊判得一樣)。"""
-    return name.rstrip(" .").casefold() in NEVER_TOUCH
+    (測試釘著兩邊判得一樣)。
+    ⚠️ **`~數字` 一律當成保護的名字**(2026-12-17 整輪資安稽核):Windows 替 `.venv`、`.git` 這種
+    長檔名另外配一個 8.3 短檔名(`VENV~1`、`GIT~1`),寫進 `VENV~1\x` 就是寫進 `.venv\x`。正常的
+    包不會有這種名字,寧可多擋。"""
+    return name.rstrip(" .").casefold() in NEVER_TOUCH or _SHORT_NAME_RE.search(name) is not None
 TITLE = "會議助手電腦版"
 CREATE_NO_WINDOW = 0x08000000
 #: 本程式關掉要多久:收尾(保存錄音、停子行程)正常是一兩秒,給寬一點

@@ -360,6 +360,99 @@ class DocMeta:
     extra: dict = field(default_factory=dict)
 
 
+# ---- 線性時間的「開頭 … 最近的結尾」(2026-12-17 資安稽核) ----
+
+@dataclass(frozen=True)
+class Span:
+    """`find_blocks` 找到的一段:`open` 是開頭的 match,`attrs` 是開頭標籤名之後到 `>`
+    之前的文字(不找 `>` 的寫法是空字串),`inner` 是內容,`start`/`end` 是整段的位置。"""
+    open: re.Match
+    attrs: str
+    inner: str
+    start: int
+    end: int
+
+
+def find_blocks(text: str, open_re: re.Pattern, close_for) -> list[Span]:
+    """線性時間版的 `開頭[^>]*>(.*?)結尾`(或不帶 `[^>]*>` 的 `開頭(.*?)結尾`)。
+
+    `open_re` 只比對到開頭的標籤名為止;`close_for(match)` 回傳 `(結尾的 regex, 要不要先
+    找 `>`)`。找到的段落與 regex 逐一相同:由左往右、每段取最近的結尾、從結尾之後再找。
+
+    ⚠️ **不可以換回 regex 的 `.*?` 或 `[^>]*>`**:開頭之後找不到結尾時,regex 在**每一個**
+    開頭都掃到檔尾再放棄——網頁放八千個沒收尾的 `<script>` 實測 2 秒、加倍就四倍,
+    xlsx 的留言同理;這些 C 迴圈握著 GIL,視窗與停止鈕整段不動。這裡記下「這種結尾後面
+    已經沒有了」,之後同一種開頭直接跳過;連 `>` 都沒有了就整個收工。"""
+    out: list[Span] = []
+    dead: set[str] = set()
+    search = 0
+    while (m := open_re.search(text, search)) is not None:
+        close_re, needs_gt = close_for(m)
+        if close_re.pattern in dead:
+            search = m.start() + 1
+            continue
+        inner_start = m.end()
+        if needs_gt:
+            gt = text.find(">", m.end())
+            if gt < 0:            # 後面一個 `>` 都沒有:任何開頭與結尾都不可能成立
+                break
+            inner_start = gt + 1
+        c = close_re.search(text, inner_start)
+        if c is None:
+            dead.add(close_re.pattern)
+            search = m.start() + 1
+            continue
+        attrs = text[m.end():inner_start - 1] if needs_gt else ""
+        out.append(Span(m, attrs, text[inner_start:c.start()], m.start(), c.end()))
+        search = c.end()
+    return out
+
+
+def is_network_path(ref: str) -> bool:
+    r"""文件裡寫的位址(**已解過 `%xx`**)是不是網路芳鄰 `\\主機\分享`(四種斜線寫法都算)。
+
+    ⚠️ 這種位址一接上 `Path` 就是 UNC 路徑,而 `resolve()`、`is_file()`、`stat()` 一問,
+    Windows 就去連那台主機、送出這台電腦的 NTLM 雜湊——文件本身就能讓轉檔對外連線
+    (2026-11-11、12-17 兩輪資安稽核)。凡是把文件裡的位址接成本機路徑的地方,
+    **碰檔案系統之前**都要先問這一句。"""
+    return ref[:2] in ("//", "\\\\", "/\\", "\\/")
+
+
+def gt_cut(text: str) -> int:
+    """最後一個 `>` 之後的位置。給 `<[^>]+>` 這類「以下一個 `>` 結尾」的標籤 regex 用:
+
+    ⚠️ **只在 `text[:gt_cut(text)]` 上跑它們**(2026-12-17 資安稽核):最後一個 `>` 之後的
+    `<` 一個都比對不成,而 regex 在**每一個**這種 `<` 都掃到檔尾才放棄——放滿 `<a`、沒有
+    `>` 的網頁就是平方時間。切掉之後每次嘗試都會成功並吃掉那一段,結果與整份跑一字不差。"""
+    return text.rfind(">") + 1
+
+
+def tags_sub(pattern: re.Pattern, repl: str, text: str) -> str:
+    """`pattern.sub(repl, text)` 的線性版(pattern 的每個比對都以下一個 `>` 結尾,見 `gt_cut`)。"""
+    cut = gt_cut(text)
+    return pattern.sub(repl, text[:cut]) + text[cut:]
+
+
+def tags_split(pattern: re.Pattern, text: str) -> list[str]:
+    """`pattern.split(text)` 的線性版(條件同 `tags_sub`;pattern 不得有群組)。"""
+    cut = gt_cut(text)
+    parts = pattern.split(text[:cut])
+    parts[-1] += text[cut:]
+    return parts
+
+
+def replace_blocks(text: str, spans: list[Span], repl: str) -> str:
+    """把 `find_blocks` 找到的段落換成 `repl`(等同 `re.sub`)。"""
+    out: list[str] = []
+    pos = 0
+    for s in spans:
+        out.append(text[pos:s.start])
+        out.append(repl)
+        pos = s.end
+    out.append(text[pos:])
+    return "".join(out)
+
+
 # ---- 渲染 ----
 
 def lazy_import(name: str, what: str):
@@ -811,8 +904,40 @@ def md_path_for(src: Path, out_dir: Path | None = None) -> Path:
     return Path(out_dir) / f"{src.stem}-{_content_tag(src)}.md"
 
 
+def _claim_keys(dest: Path) -> tuple[str, str]:
+    r"""(md 的鍵, 它的圖片資料夾的鍵),一律不分大小寫。
+
+    ⚠️ 2026-12-17 整輪資安稽核:兩個鍵都要記,而且都要不分大小寫——
+    - **圖片資料夾比 md 更容易撞**:`報表 .docx` 與 `報表.pdf` 的 md 是兩個檔,資料夾名卻都消毒
+      成 `報表.assets`(結尾空白被剝掉);前 60 字元相同的兩個長檔名也一樣(裁切)。第二份開轉時
+      `AssetsDir` 會清空重建,第一份 md 的圖就全斷了
+    - Windows 與 macOS 預設的檔案系統都不分大小寫,而 macOS 的 `Path` 比較是分的:
+      `Report.pdf` 與 `report.docx` 在 Mac 上會被當成兩個目標,寫的卻是同一個檔"""
+    return (str(dest).casefold(),
+            str(dest.parent / assets_name_for(dest.stem)).casefold())
+
+
+def claim(claimed: set[str], dest: Path) -> None:
+    """把一份已經決定要寫的 md(連同它的圖片資料夾)記進這一批的帳。"""
+    claimed.update(_claim_keys(dest))
+
+
+def _assets_owner(dest: Path) -> Path | None:
+    """`dest` 的圖片資料夾已經存在、而且屬於旁邊**另一份** md 的話,回那份 md。
+
+    重轉的正常流程是「刪掉 md、圖片資料夾還在」,那時找不到別的主人,照常清掉重建。"""
+    folder = dest.parent / assets_name_for(dest.stem)
+    if not folder.exists():
+        return None
+    want, me = folder.name.casefold(), str(dest).casefold()
+    for md in dest.parent.glob("*.md"):
+        if str(md).casefold() != me and assets_name_for(md.stem).casefold() == want:
+            return md
+    return None
+
+
 def target_md_path(
-    src: Path, claimed: set[Path] | None = None, out_dir: Path | None = None,
+    src: Path, claimed: set[str] | None = None, out_dir: Path | None = None,
 ) -> tuple[Path | None, str]:
     """決定輸出的 .md 路徑。**已經有同名 .md 就回 (None, 原因) 表示跳過**。
 
@@ -826,9 +951,9 @@ def target_md_path(
     2026-08-01 依使用者指示簡化成一律跳過;改名與 `_reads_as_ours`
     的比對邏輯隨之移除,實作見 git 歷史。)
 
-    `claimed` 是本批次已經預定的輸出路徑:同一個資料夾裡的 `報表.xlsx`
+    `claimed` 是本批次已經預定的輸出(用 `claim` 記帳):同一個資料夾裡的 `報表.xlsx`
     與 `報表.pdf` 都想寫 `報表.md`,而規劃是在**動手之前**做的、那時
-    第一個還沒落地,不記帳就會兩個都以為自己可以寫。
+    第一個還沒落地,不記帳就會兩個都以為自己可以寫。圖片資料夾一起記(見 `_claim_keys`)。
 
     `out_dir` 把整批產出集中到別處(命令列的 `--out-dir`,GUI 不給這個
     選項)。用途是「不想在別人的文件資料夾裡留下 .md 與 .assets」。
@@ -836,7 +961,8 @@ def target_md_path(
     但那正好由上面的 `claimed` 記帳擋下來,不必另寫一套。"""
     taken = claimed or set()
     dest = md_path_for(src, out_dir)
-    if dest in taken:
+    md_key, assets_key = _claim_keys(dest)
+    if md_key in taken:
         return None, t("這一批已經有另一個檔案要輸出成「{name}」", name=dest.name)
     # **來源就是目標**:.md 檔在預設模式下必然如此(輸出擺在原檔旁邊)。
     # 這時走下面那句會說成「已經存在,要重轉請先刪掉」——聽起來像轉過了,
@@ -846,6 +972,16 @@ def target_md_path(
         return None, t("本身就是 markdown,不需要轉換")
     if dest.exists():
         return None, t("「{name}」已經存在(要重轉請先把它刪掉)", name=dest.name)
+    folder = assets_name_for(dest.stem)
+    if assets_key in taken:
+        return None, t("這一批已經有另一個檔案的圖片要放進「{name}」", name=folder)
+    # ⚠️ **只在原檔旁邊的預設模式問**:`--out-dir` 的 md 名帶內容雜湊,而圖片資料夾名裁到 60 字
+    # 會把雜湊截掉——長檔名的來源改過之後,舊的那份 md 還「佔著」資料夾,問了就永遠不重轉,
+    # 打破那個模式「來源一改就自動重轉」的性質(見 md_path_for)。那裡的舊 md 本來就是孤兒。
+    owner = _assets_owner(dest) if out_dir is None else None
+    if owner is not None:
+        return None, t("「{name}」是「{other}」的圖片資料夾,轉了會把那份的圖清掉",
+                       name=folder, other=owner.name)
     return dest, ""
 
 

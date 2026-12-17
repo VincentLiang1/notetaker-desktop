@@ -172,7 +172,7 @@ def _own_md(tag, mod) -> str:
         if getattr(c, "name", None) not in _ALL_BLOCK
     ]
     inner = "".join(parts)
-    if not html_mod.unescape(_TAG_RE.sub("", inner)).strip():
+    if not html_mod.unescape(docmd.tags_sub(_TAG_RE, "", inner)).strip():
         return ""
     return _inline_md(mod.BeautifulSoup(f"<div>{inner}</div>", "lxml"))
 
@@ -264,8 +264,14 @@ def _img_block(
     # ⚠️ **`//主機/分享`、`\\主機\分享` 是網路芳鄰**(2026-11-11 資安稽核):上面那條協定判斷
     # 擋不到它們,而 `Path` 會把它們接成 UNC 路徑,`is_file()` 一問 Windows 就去連那台主機
     # ——送出這台電腦的 NTLM 雜湊,也違反「網頁圖片一律不下載」。當成遠端圖、一律不碰。
-    if rel[:2] in ("//", "\\\\", "/\\", "\\/"):
+    if docmd.is_network_path(rel):
         return [], True
+    # 解碼之後再看一次(2026-12-17 發佈前資安審查):`http%3A//…` 是遠端圖;`C%3A/…` 是指到別處的
+    # 本機絕對路徑(對應出來的網路磁碟就會連到檔案伺服器),跟下面「根目錄開頭」同一個理由不讀
+    if re.match(r"^[a-zA-Z][\w+.-]*:", rel):
+        return [], len(rel.split(":", 1)[0]) > 1
+    if "\0" in rel:
+        return [], False
     # 根目錄開頭(`/Users/…`)不是網頁該有的相對位址,只會是指向別處的本機檔
     if rel[:1] in ("/", "\\"):
         logger.debug("網頁圖片位址是根目錄路徑,略過:%s", src)
@@ -462,11 +468,31 @@ def _html_blocks(
 # 這些的內容本來就不該出現在輸出裡(_html_blocks 也是先 decompose 掉)。
 # **註解一定要一起剝**:`<!-- 區塊說明 -->` 在 regex 眼裡是看得見的文字,
 # 不剝的話每份用心寫註解的樣板都會被誤報
-_NON_CONTENT_RE = re.compile(
-    r"<!--.*?-->|<(script|style|noscript|head)\b[^>]*>.*?</\1\s*>", re.S | re.I,
-)
+#
+# ⚠️ **用 `docmd.find_blocks` 不用 `.*?` 的 regex**(2026-12-17 資安稽核):原本是
+# `<!--.*?-->|<(script|style|noscript|head)\b[^>]*>.*?</\1\s*>`,一份放滿沒收尾的
+# `<!--` 或 `<style>` 的網頁就是平方時間(八千個 2 秒、兩萬個半分鐘),視窗跟著卡住。
+_NON_CONTENT_OPEN_RE = re.compile(r"<!--|<(script|style|noscript|head)\b", re.I)
+_COMMENT_END_RE = re.compile(r"-->")
+_CLOSE_TAG_RE = {t: re.compile(rf"</{t}\s*>", re.I)
+                 for t in ("script", "style", "noscript", "head", "svg", "title")}
 _TAG_RE = re.compile(r"<[^>]+>")
-_SCRIPT_BODY_RE = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.S | re.I)
+_SCRIPT_OPEN_RE = re.compile(r"<script\b", re.I)
+
+
+def _non_content_end(m: re.Match):
+    tag = m.group(1)
+    return (_COMMENT_END_RE, False) if tag is None else (_CLOSE_TAG_RE[tag.lower()], True)
+
+
+def _strip_non_content(html: str) -> str:
+    return docmd.replace_blocks(html, docmd.find_blocks(html, _NON_CONTENT_OPEN_RE, _non_content_end),
+                                " ")
+
+
+def _script_bodies(html: str) -> list[str]:
+    return [s.inner for s in docmd.find_blocks(
+        html, _SCRIPT_OPEN_RE, lambda _m: (_CLOSE_TAG_RE["script"], True))]
 # JS 的三種字串。稽核刻意**不用** docscript 的詞法分析去找內嵌網頁(同下面
 # 不用 bs4 的理由:reader 漏的,對照側不能跟著漏)
 _JS_STRING_RE = re.compile(
@@ -495,13 +521,13 @@ def _visible_texts(html: str, depth: int = 0) -> list[str]:
     """
     out: list[str] = []
     if depth < _MAX_EMBED_DEPTH:
-        for script in _SCRIPT_BODY_RE.findall(html):
+        for script in _script_bodies(html):
             for m in _JS_STRING_RE.finditer(script):
                 text = docscript.unescape(next(g for g in m.groups() if g is not None))
                 if docscript.is_html_document(text):
                     out.extend(_visible_texts(text, depth + 1))
-    body = _NON_CONTENT_RE.sub(" ", html)
-    for chunk in _TAG_RE.split(body):
+    body = _strip_non_content(html)
+    for chunk in docmd.tags_split(_TAG_RE, body):
         text = html_mod.unescape(chunk).strip()
         if text:
             out.append(text)
@@ -599,10 +625,11 @@ def _epub_blocks(
         colon = md_t(":")
         blocks.append(Para("\n".join(f"- {k}{colon}{v}" for k, v in meta.items())))
     for rel in order:
-        doc = (root / rel).resolve()
+        # ⚠️ `//主機/分享` 接上 root 會變成 UNC 路徑,resolve() 一問就連出去(2026-12-17 資安稽核)
+        doc = None if docmd.is_network_path(rel) else (root / rel).resolve()
         # ⚠️ **閱讀順序裡的路徑必須在書裡面**(2026-11-11 資安稽核):OPF 寫絕對路徑或
         # `../../` 時,`root / rel` 會接到這台電腦上的任意檔案,內容就被當成一章抄進 md
-        if not doc.is_relative_to(root):
+        if doc is None or not doc.is_relative_to(root):
             logger.warning("epub 的 spine 指到電子書以外的位置,不讀:%s", rel)
             blocks.append(Note(
                 md_t("電子書的「{name}」指到電子書以外的位置,沒有讀取", name=rel),

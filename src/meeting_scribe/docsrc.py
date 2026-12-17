@@ -251,7 +251,16 @@ def _drop_referenced_images(
         for ref in _refs_in(src):
             if re.match(r"^[a-zA-Z][\w+.-]*:", ref):  # http: / data: 等,不是本機檔
                 continue
-            target = Path(urllib.parse.unquote(ref.split("#")[0].split("?")[0]))
+            raw = urllib.parse.unquote(ref.split("#")[0].split("?")[0])
+            # ⚠️ 網路芳鄰位址不能拿去 resolve()(2026-12-17 資安稽核):光是選檔那一刻,
+            # 一份 md 或網頁就能讓這台電腦去連別人的主機、送出 NTLM 雜湊
+            if docmd.is_network_path(raw):
+                continue
+            # 解碼之後再看一次協定與磁碟代號(`C%3A/…`、`http%3A//…` 溜過上面那一條);
+            # `%00` 接成路徑會丟 ValueError,整批就開不了工、畫面上什麼都沒說(2026-12-17 發佈前資安審查)
+            if "\0" in raw or re.match(r"^[a-zA-Z][\w+.-]*:", raw):
+                continue
+            target = Path(raw)
             if target.suffix.lower() not in OCR_TYPES:
                 continue
             try:

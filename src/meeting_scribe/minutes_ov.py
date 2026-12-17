@@ -37,7 +37,7 @@ class CallTimeout(RuntimeError):
 
 def _worker_cmd(model_dir: str, device: str) -> list[str]:
     """啟動命令。獨立一支是為了讓測試換上假 worker(測到的是真 Popen、真 pipe)。"""
-    return [sys.executable, "-u", "-m", "meeting_scribe.minutes_worker", model_dir, device,
+    return [sys.executable, "-P", "-u", "-m", "meeting_scribe.minutes_worker", model_dir, device,
             *plat.worker_argv(low_priority=True)]
 
 

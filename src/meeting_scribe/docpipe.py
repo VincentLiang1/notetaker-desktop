@@ -348,12 +348,12 @@ def plan_outputs(
     使用者看(50 檔批次下很有價值);(2) 批次內的同名衝突在這裡就用
     `claimed` 記帳解決掉——`報表.xlsx` 與 `報表.pdf` 都想要 `報表.md`,
     邊跑邊算的話第二個會覆蓋第一個剛寫好的成果。"""
-    claimed: set[Path] = set()
+    claimed: set[str] = set()
     plan: list[tuple[Path, Path | None, str]] = []
     for src in files:
         dest, note = docmd.target_md_path(src, claimed, out_dir)
         if dest is not None:
-            claimed.add(dest)
+            docmd.claim(claimed, dest)
         plan.append((src, dest, note))
     return plan
 

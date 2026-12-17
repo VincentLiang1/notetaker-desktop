@@ -10,6 +10,10 @@
 #    人版本從 `.git` 取得,這一份對他只會過期誤導。
 .venv/
 __pycache__/
+# 2026-12-17 整輪資安稽核:這幾種在公開 repo 裡出現一次就留在歷史裡收不回來
+.claude/
+.env
+*.log
 *.pyc
 .pytest_cache/
 .coverage

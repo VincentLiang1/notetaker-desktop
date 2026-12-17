@@ -242,9 +242,13 @@ def _demote_headings(text: str) -> str:
 
 # md 裡的圖片有兩種寫法:`![說明](路徑)` 與直接寫 HTML 的 `<img src="路徑">`
 _MD_IMG_RE = re.compile(r"""(!\[[^\]]*\]\(\s*)([^)\s]+)""")
-_MD_HTML_IMG_RE = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*["'])([^"']+)""", re.I)
+# ⚠️ `[^<>]*?` 不是 `[^>]*?`(2026-12-17 發佈前資安審查):後者在一串沒有 `>` 的 `<img ` 上,每個開頭
+# 都一路找 `src` 找到檔尾,100 KB 的 md 要 16 秒、加倍變四倍;碰到下一個 `<` 就停才是線性
+_MD_HTML_IMG_RE = re.compile(r"""(<img\b[^<>]*?\bsrc\s*=\s*["'])([^"']+)""", re.I)
 # 有協定的(http:/data:/file:)與絕對路徑都不是「旁邊的檔案」,不要碰
 _ABSOLUTE_RE = re.compile(r"^([a-zA-Z][\w+.-]*:|/|\\\\|[a-zA-Z]:[\\/])")
+#: 本機圖片的大小上限,與 `docweb._img_block` 同值
+_MAX_LOCAL_IMAGE = 64 * 1024 * 1024
 
 
 def _copy_local_images(text: str, src: Path, assets: AssetsDir) -> tuple[str, int]:
@@ -265,15 +269,36 @@ def _copy_local_images(text: str, src: Path, assets: AssetsDir) -> tuple[str, in
 
     def _one(prefix: str, target: str) -> str:
         nonlocal failed
-        if _ABSOLUTE_RE.match(target):
-            return prefix + target
+        from meeting_scribe.docweb import looks_like_image   # docweb 已 import 本模組
+
+        # ⚠️ **先解碼再判斷**(2026-12-17 資安稽核):原本是拿編碼過的字串比對,
+        # `%5C%5C主機%5C分享` 解碼後才變成 `\\主機\分享`,於是網路芳鄰位址溜過檢查、
+        # 一讀就連那台主機(送出 NTLM 雜湊)。規則照抄 `docweb._img_block`。
         rel = urllib.parse.unquote(target.split("#")[0].split("?")[0])
-        source = (src.parent / rel).resolve()
+        if _ABSOLUTE_RE.match(target) or _ABSOLUTE_RE.match(rel) or rel[:1] in ("/", "\\"):
+            return prefix + target
         try:
-            data = source.read_bytes()
+            if "\0" in rel:                     # `%00`:接成路徑會丟 ValueError,不是 OSError
+                raise OSError("NUL in path")
+            source = (src.parent / rel).resolve()
+            # ⚠️ **只讀一般檔案、而且限量讀**(2026-12-17 發佈前資安審查):macOS 上 `../../dev/zero`
+            # 的大小是 0、過得了上限,`read_bytes()` 卻會讀到記憶體用光(FIFO 則是卡住)
+            if not source.is_file() or source.stat().st_size >= _MAX_LOCAL_IMAGE:
+                raise OSError("not a regular file, or too large")
+            with source.open("rb") as fh:
+                data = fh.read(_MAX_LOCAL_IMAGE + 1)
+            if len(data) > _MAX_LOCAL_IMAGE:           # 讀到上限還沒完:不是 stat 說的那麼大
+                raise OSError("too large")
         except OSError:
             failed += 1
             logger.info("md 引用的圖片找不到:%s", target)
+            return prefix + target
+        # ⚠️ **內容必須真的是圖**(2026-12-17 資安稽核):`../` 是正常 md 會用的寫法、
+        # 不能整個擋,但不驗內容的話一份 md(例如郵件附件,落地在 %TEMP% 底下,往上
+        # 四層就是家目錄)就能把 `.ssh/id_rsa` 之類的本機檔抄進 .assets、跟著 md 被分享出去
+        if not looks_like_image(data):
+            failed += 1
+            logger.info("md 引用的圖片不是圖片檔,沒有搬:%s", target)
             return prefix + target
         link = assets.add_bytes(data, source.suffix or ".png")
         return prefix + (link or target)

@@ -48,6 +48,11 @@ _PUNCT_RE = re.compile(
     r"\+\+|--|\+=|-=|\*=|/=|%=|&=|\|=|\^=|&&|\|\||\?\?|\?\.|\*\*|<<|>>|[^\s]"
 )
 _REGEX_RE = re.compile(r"/(?![*/])(?:[^/\\\[\n]++|\\.|\[(?:[^\]\\\n]++|\\.)*+\])++/[A-Za-z]*")
+#: 正規表示式字面值最多看多長。⚠️ 2026-12-17 發佈前資安審查:`[` 開頭的字元類別會把 `/` 一起吞掉,
+#: 一行放滿 `a=/[`(最後補不補 `]` 都一樣)時每個 `/` 都掃到行尾才失敗——80 KB 要 16 秒、加倍變四倍。
+#: 設上限後每次最多看這麼長;更長的字面值當成除號(只發生在函式庫裡那種超長的表示式,那種程式本來就不收文字)。
+#: 值是量出來的:2048 時 32 KB 要 0.35 秒(1 MB 約 11 秒),512 時 0.14 秒(其中大半是詞法分析本身)
+_MAX_REGEX_LITERAL = 512
 _WS_RE = re.compile(r"(?:\s++|//[^\n]*+|/\*.*?\*/)++", re.S)
 
 # 前一個記號是這些時,`/` 開頭的是正規表示式而不是除號(JS 詞法的慣用判準)
@@ -100,7 +105,10 @@ def _lex(src: str, pos: int, prev: _Tok | None) -> _Tok | None:
     m = _WS_RE.match(src, pos)
     if m:
         pos = m.end()
-    if pos >= len(src):
+    # ⚠️ 空白與註解吃完之後還停在 `/*` = 這個註解沒收尾,後面整段都是註解(JS 的規則)。
+    # 不在這裡收工的話 `/` 會被當成標點、下一個 `/*` 又掃到檔尾一次——放滿沒收尾的
+    # `/*` 就是平方時間(2026-12-17 資安稽核實測:八千個 1 秒,加倍就變四倍)
+    if pos >= len(src) or src.startswith("/*", pos):
         return None
     c = src[pos]
     if c == '"' or c == "'":
@@ -119,7 +127,7 @@ def _lex(src: str, pos: int, prev: _Tok | None) -> _Tok | None:
     if m:
         return _Tok("ident", m.group(0), pos, m.end())
     if c == "/" and _regex_allowed(prev):
-        m = _REGEX_RE.match(src, pos)
+        m = _REGEX_RE.match(src, pos, min(len(src), pos + _MAX_REGEX_LITERAL))
         if m:
             return _Tok("regex", m.group(0), pos, m.end())
     m = _PUNCT_RE.match(src, pos)
@@ -416,10 +424,17 @@ def _target(window: list[_Tok]) -> tuple[str, bool] | None:
 # ---- 判斷與排版 ----
 
 _CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]")
-_HTML_DOC_RE = re.compile(r"\s*(?:<!--.*?-->\s*)*(?:<!doctype\s+html|<html[\s>])", re.I | re.S)
+# ⚠️ 全部用佔有式(`*+`)(2026-12-17 發佈前資安審查):`(?:<!--.*?-->\s*)*` 對每一種「註解在哪個
+# `-->` 結束」的切法都回溯一次,一串 `<!--a-->` 每多兩個慢四倍(26 個、208 bytes 就 18 秒)。註解在
+# 第一個 `-->` 結束(瀏覽器也是這樣讀),只有 `<!--x--> --> <html>` 這種本來就不合法的寫法判斷會變
+_HTML_DOC_RE = re.compile(r"\s*+(?:<!--.*?-->\s*+)*+(?:<!doctype\s+html|<html[\s>])", re.I | re.S)
 _TAG_RE = re.compile(r"<[A-Za-z!/][^>]*>")
 _BLOCK_END_RE = re.compile(r"<br\s*/?>|</(?:p|div|li|h[1-6]|tr|section|article|header|footer)\s*>", re.I)
-_NON_TEXT_RE = re.compile(r"<(script|style|svg)\b[^>]*>.*?</\1\s*>", re.I | re.S)
+# ⚠️ 不用 `<(script|style|svg)\b[^>]*>.*?</\1\s*>` 的 regex(2026-12-17 資安稽核):沒收尾的
+# 開頭一多就是平方時間,見 `docmd.find_blocks`
+_NON_TEXT_OPEN_RE = re.compile(r"<(script|style|svg)\b", re.I)
+_TITLE_OPEN_RE = re.compile(r"<title", re.I)
+_END_RE = {t: re.compile(rf"</{t}\s*>", re.I) for t in ("script", "style", "svg", "title")}
 _MD_DOC_RE = re.compile(r"^[ \t]{0,3}(?:#{1,6}[ \t]|```|~~~|\|?[ \t]*:?-{3,}:?[ \t]*\|)", re.M)
 # 一個字面值至少要有一格「像句子」才算內容:**四個字以上的中日韓文字**,或
 # **四個以空白隔開的英文單字**。門檻是拿 310 份真實網頁校準的:
@@ -428,7 +443,9 @@ _MD_DOC_RE = re.compile(r"^[ \t]{0,3}(?:#{1,6}[ \t]|```|~~~|\|?[ \t]*:?-{3,}:?[ 
 #   整包被當成內容。要求**空白**隔開則擋掉網址與字型清單
 #   (`"PingFang SC","Hiragino Sans GB"` 的逗號接縫不算空白)
 _MIN_CJK = 4
-_WORDS_RE = re.compile(r"[A-Za-z]{2,}(?:[ \t]+[^\sA-Za-z]*[A-Za-z]{2,}[^\sA-Za-z]*){3,}")
+# ⚠️ 只從一串字母的開頭試、而且不回吐(2026-12-17 發佈前資安審查):舊寫法在一長串字母的每個位置
+# 都從頭試、再一個一個退回,一萬個字母 1 秒、加倍變四倍。從中間開始能成立的,從開頭一定也成立
+_WORDS_RE = re.compile(r"(?<![A-Za-z])[A-Za-z]{2,}+(?:[ \t]+[^\sA-Za-z]*[A-Za-z]{2,}[^\sA-Za-z]*){3,}")
 # 壓縮過的程式碼(函式庫)**不收文字資料**:扣掉字串之後平均每行的程式
 # 字元數。310 份真實網頁實測:手寫的頁面程式 23~29,函式庫 4,965~50,896
 # (highlight.js 的關鍵字表、zlib 的錯誤訊息、reveal.js 的按鈕說明,原本全
@@ -459,15 +476,16 @@ def is_minified(src: str) -> bool:
 
 
 def html_title(doc: str) -> str:
-    m = re.search(r"<title[^>]*>(.*?)</title\s*>", doc, re.I | re.S)
-    return re.sub(r"\s+", " ", html_mod.unescape(m.group(1))).strip() if m else ""
+    spans = docmd.find_blocks(doc, _TITLE_OPEN_RE, lambda _m: (_END_RE["title"], True))
+    return re.sub(r"\s+", " ", html_mod.unescape(spans[0].inner)).strip() if spans else ""
 
 
 def plain_text(text: str) -> str:
     """一格字串 → 純文字。帶標籤的是 HTML 片段:區塊結尾換行、其餘剝掉。"""
-    if _TAG_RE.search(text):
-        text = _NON_TEXT_RE.sub(" ", text)
-        text = _TAG_RE.sub("", _BLOCK_END_RE.sub("\n", text))
+    if _TAG_RE.search(text, 0, docmd.gt_cut(text)):
+        text = docmd.replace_blocks(text, docmd.find_blocks(
+            text, _NON_TEXT_OPEN_RE, lambda m: (_END_RE[m.group(1).lower()], True)), " ")
+        text = docmd.tags_sub(_TAG_RE, "", _BLOCK_END_RE.sub("\n", text))
         text = html_mod.unescape(text)
     lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     return "\n".join(ln for ln in lines if ln.strip()).strip("\n")
